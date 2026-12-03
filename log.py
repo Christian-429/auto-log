@@ -24,7 +24,7 @@ pg.PAUSE = 0.25
 
 RESET = "__NOTHING_COPIED__"
 COPY_SETTLE_DELAY = 0.25
-CLICK_SETTLE_DELAY = 0.2
+CLICK_SETTLE_DELAY = 0.25
 
 MOD = "command" if sys.platform == "darwin" else "ctrl"
 
@@ -196,6 +196,14 @@ def write_to_sheets(appts, student_id):
         if datetime.strptime(app[0], "%m/%d/%Y") > datetime.strptime(f"9/1/{end_year}", "%m/%d/%Y"):
             move_to_next_tab()
             end_year += 1
+
+        #skip if theres important text
+        temp = clip.paste()
+        pg.hotkey(MOD, "c")
+        cell = clip.paste()
+        if cell.startswith("-"):
+            pg.press("down")
+        clip.copy(temp)
         pg.hotkey(MOD, "v")
         pg.press("down")
     time.sleep(CLICK_SETTLE_DELAY)
@@ -206,7 +214,10 @@ def write_to_sheets(appts, student_id):
     pg.hotkey(MOD, "w")
     activate_browser_tab(2)
     pg.click(CORDS["reload_tab_2"])
-    pg.click(CORDS["reload_button"])
+    time.sleep(CLICK_SETTLE_DELAY)
+    pg.moveTo(CORDS["reload_button"])
+    pg.click()
+    #pg.click(CORDS["reload_button"])
 
 
 # ---------------------------------------------------------------------------
