@@ -27,6 +27,8 @@ COPY_SETTLE_DELAY = 0.25
 CLICK_SETTLE_DELAY = 0.25
 
 MOD = "command" if sys.platform == "darwin" else "ctrl"
+IS_FILTER = False
+
 
 
 # CORDS in config.py remain easy to calibrate (2880 x 1800); all clicks below
@@ -109,12 +111,12 @@ def next_page():
     pg.click(CORDS["app_first_row"])
 
 
-def collect_appointments(student_id):
+def collect_appointments(student_id,filter_date):
     select_student(student_id)
 
     appointments = []
     prev_raw = None
-
+    clean = None
     while True:
         raw = copy_current_row()
 
@@ -125,6 +127,8 @@ def collect_appointments(student_id):
         if not clean:
             raw = copy_current_row()
             clean = parse_row(raw)
+        if IS_FILTER and (datetime.strptime(clean[0], "%m/%d/%Y") < filter_date):
+            return appointments
         if appointments and (clean == appointments[0]):  # is this new page the same as the first one?
             break
         if raw is None or raw == prev_raw:  # the list has stopped advancing
@@ -177,21 +181,53 @@ def find_student_log(student_id):
     print("unable to find student")
     return is_found
 
-
-def write_to_sheets(appts, student_id):
-    find_student_log(student_id)
-
-    first_date = datetime.strptime(appts[0][0], "%m/%d/%Y")
+def verify_date(appt):
+    time.sleep(CLICK_SETTLE_DELAY)
+    first_date = datetime.strptime(appt, "%m/%d/%Y")
 
     if first_date.month in (1, 2, 3, 4, 5, 6, 7, 8):
         curr_year = first_date.year - 1
     else:
         curr_year = first_date.year
+    return curr_year
+def find_start_point(appt_year,first_appt):
+    appt = datetime.strptime(first_appt, "%m/%d/%Y")
+    pg.hotkey(MOD,"c")
+    student_start_date = clip.paste()
+    start_year = verify_date(student_start_date)
+    while appt_year > start_year:
+        move_to_next_tab()
+        start_year+= 1
+    pg.hotkey(MOD, "home")
+    pg.hotkey(MOD, "c")
+    cell = clip.paste()
+    cell = datetime.strptime(cell, "%m/%d/%Y")
+    while appt > cell:
+        pg.press("down")
+        pg.hotkey(MOD, "c")
+        cell = clip.paste()
+        try:
+            cell = datetime.strptime(cell, "%m/%d/%Y")
+        except:
+            #cell empty or has important detail
+            print("couldn't get date from cell")
+            pg.hotkey(MOD, "c")
+            cell = clip.paste()
+            if cell.startswith("-"):
+                pg.press("down")
+                continue
+            else:
+                return 
 
+    return
+
+def write_to_sheets(appts, student_id):
+    find_student_log(student_id)
+    curr_year = verify_date(appts[0][0])
     end_year = curr_year + 1
-    for app in appts:
-        #TODO check if box has the program complete and shift it down if it does
-        
+    find_start_point(curr_year, appts[0][0])
+
+    for app in appts:        
         clip.copy("\t".join(app))
         if datetime.strptime(app[0], "%m/%d/%Y") > datetime.strptime(f"9/1/{end_year}", "%m/%d/%Y"):
             move_to_next_tab()
@@ -226,10 +262,23 @@ def write_to_sheets(appts, student_id):
 
 def main():
     student_ids = get_student_ids(INPUT_FILE)
+
+    filter = input("enter date\n")
+    #filter = datetime.strptime(filter, "%m/%d/%Y") if filter != "0" else int(filter)
+    if filter != "0":
+        filter = datetime.strptime(filter, "%m/%d/%Y")
+        global IS_FILTER
+        IS_FILTER = True
+    else:
+        filter = int(filter) #0
     time.sleep(5)
 
     for student_id in student_ids:
-        appointments = sort_by_date(collect_appointments(student_id))
+        appointments = sort_by_date(collect_appointments(student_id,filter))
+
+        if not appointments:
+            print(f"{student_id} had no appointments")
+            continue
         write_to_sheets(appointments, student_id)
         print(f"finished {student_id}")
 
